@@ -1,0 +1,6 @@
+build/
+CMakeUserPresets.json
+# ACLiC artifacts
+*_C.so
+*_C.d
+*_ACLiC_dict_rdict.pcm
