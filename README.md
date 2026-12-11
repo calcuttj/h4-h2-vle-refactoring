@@ -17,6 +17,7 @@ as a `SimpleBeamParticle`.
 | `CMakeUserPresets.json` | Machine-specific presets, e.g. `pixi` (git-ignored) |
 | `cmake/setup.sh.in` | Template for `build/<preset>/setup.sh`, the runtime environment script |
 | `examples/` | Example readers in C++ and in Python (uproot) |
+| `g4bl/view_h4.sh` | Opens G4beamline's interactive viewer on the H4 beamline model |
 
 ## Building
 
@@ -239,3 +240,46 @@ for chunk in ntuple.iterate(step_size=100_000):
 ```
 
 A runnable version is in [examples/read_particles.py](examples/read_particles.py).
+
+## Viewing the G4beamline H4 model
+
+`g4bl/view_h4.sh` opens G4beamline's interactive 3D viewer (Qt/OpenGL) on the
+H4 input deck:
+
+```bash
+g4bl/view_h4.sh                    # 10 events per run, momentumVLE=0.5
+g4bl/view_h4.sh 5 momentumVLE=1    # 5 events per run, other G4beamline params
+```
+
+> **Known issue: the window freezes ("g4bl is not responding").** The window
+> opens, but G4beamline then has to convert the whole geometry into polygons
+> before it can draw anything, and for this deck that takes a very long time.
+> A headless test with the same viewer settings (`viewer=VRML2FILE` plus
+> `/vis/viewer/flush`) was still in Geant4's `BooleanProcessor::triangulateContour`
+> after 15 minutes. The slow part is the boolean (subtracted or combined) solids,
+> such as the magnet yokes and shielding. Hiding those volumes or drawing only
+> part of the line would probably fix it, but hasn't been done yet.
+
+In the window, press **Start Run** to simulate and draw a run of events. Each
+run is a separate picture, and the "useful tips" tab explains the mouse
+controls. The deck generates π⁺ for the first 70% of events, then protons, then
+K⁺, so the first runs show only π⁺ primaries.
+
+It needs the following:
+- G4beamline 3.06 in `~/g4bl` (override with `G4BL_DIR`).
+- The input deck in `~/DUNE_G4BL_H4_H2` (override with `H4_DECK`). The script
+  runs in `build/g4bl_view/`, which contains symlinks to the deck, so no output
+  is written into the deck's repository.
+- The Geant4 data sets in `~/Geant4Data`: G4EMLOW 7.7, G4PARTICLEXS 1.1,
+  G4ENSDFSTATE 2.2, PhotonEvaporation 5.3, and RadioactiveDecay 5.3.
+
+This G4beamline build is self-contained for CentOS 7. It bundles glibc 2.17, a
+GCC 4.8 `libstdc++`, and old X11/xcb libraries, so on newer systems it fails
+in two ways:
+- It doesn't start at all (`GLIBC_2.3x not found`).
+- The viewer aborts with `Could not initialize GLX`, because the system's
+  Mesa/NVIDIA OpenGL drivers can't load against the bundled `libstdc++`.
+
+The script preloads the system copies of those libraries in place of the
+bundled ones, and leaves the installation unchanged. The same `LD_PRELOAD` (see the script) also works for
+batch runs with `viewer=none`.
