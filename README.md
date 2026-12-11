@@ -241,6 +241,30 @@ for chunk in ntuple.iterate(step_size=100_000):
 
 A runnable version is in [examples/read_particles.py](examples/read_particles.py).
 
+> **Reading only some fields.** In uproot 5.7, selecting nested fields by name,
+> e.g. `ntuple.arrays(["particle_map.1.detectors"])`, silently returns empty
+> records. Use the field accessor instead:
+> `ntuple["particle_map.1.detectors"].array(entry_start=..., entry_stop=...)`.
+> Reading only the columns you need, in entry ranges, also keeps memory bounded
+> on large files.
+
+### Example: particles at the cryostat front face
+
+[examples/plot_front_particles.py](examples/plot_front_particles.py) selects
+particles that crossed TRIG1, TRIG2, and the front face (`NP04front` for H4,
+`NP02front` for H2; it detects which one is present). It plots x, y, z and
+Px, Py, Pz at the first front-face crossing, stacked by species, and prints a
+per-species summary table:
+
+```bash
+python examples/plot_front_particles.py out.root                       # -> out_front_particles.png
+python examples/plot_front_particles.py h2.root -o h2.png --csv h2.csv # also dump the selected particles
+```
+
+Front-face values are in the detector-local frame. The face is the plane z = 0,
+and the beam enters at an angle, so Px and Py are not centred on zero. On the
+full H4 output (8.2 M entries) it takes about 50 s and selects 878 particles.
+
 ## Viewing the G4beamline H4 model
 
 `g4bl/view_h4.sh` opens G4beamline's interactive 3D viewer (Qt/OpenGL) on the
