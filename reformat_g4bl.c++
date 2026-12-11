@@ -2,6 +2,7 @@
 #include <TFile.h>
 #include <ROOT/RNTupleModel.hxx>
 #include <ROOT/RNTupleWriter.hxx>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <limits>
@@ -175,23 +176,98 @@ bool ProcessDetector(TTree * tree, std::map<int, SimpleBeamParticle> & particle_
 
 }
 
+// The 'detectors' (aka devices) through which particles may travel, in
+// beamline order: the G4beamline ntuples read from the input file.
+const std::vector<std::string> kH4Detectors = {
+    "VirtualDetector/BeforeTarget",
+    "VirtualDetector/AfterTarget",
+    "VirtualDetector/TOF1",
+    "VirtualDetector/COLL1",
+    "VirtualDetector/BPROF1",
+    "VirtualDetector/BPROF2",
+    "VirtualDetector/BPROF3",
+    "VirtualDetector/TRIG1",
+    "VirtualDetector/BPROFEXT",
+    "VirtualDetector/BPROF4",
+    "VirtualDetector/TRIG2",
+    "Detector/NP04front"
+};
+
+// H2 has no BPROFEXT, and ends at NP02 instead of NP04
+const std::vector<std::string> kH2Detectors = {
+    "VirtualDetector/BeforeTarget",
+    "VirtualDetector/AfterTarget",
+    "VirtualDetector/TOF1",
+    "VirtualDetector/COLL1",
+    "VirtualDetector/BPROF1",
+    "VirtualDetector/BPROF2",
+    "VirtualDetector/BPROF3",
+    "VirtualDetector/TRIG1",
+    "VirtualDetector/BPROF4",
+    "VirtualDetector/TRIG2",
+    "Detector/NP02front"
+};
+
+void PrintUsage(std::ostream & os, const char * prog) {
+    os << "Usage: " << prog << " -i INPUT -o OUTPUT [options]\n"
+          "\n"
+          "Merge G4beamline virtual-detector ntuples into one RNTuple entry per event\n"
+          "(field \"particle_map\": TrackID -> SimpleBeamParticle).\n"
+          "\n"
+          "Required:\n"
+          "  -i FILE         G4beamline output file\n"
+          "  -o FILE         Output file (recreated)\n"
+          "\n"
+          "Beamline (default: --h4):\n"
+          "  --h4            H4 beamline to NP04 (includes BPROFEXT, ends at Detector/NP04front)\n"
+          "  --h2            H2 beamline to NP02 (no BPROFEXT, ends at Detector/NP02front)\n"
+          "\n"
+          "Options:\n"
+          "  -n N            Stop after N non-empty events\n"
+          "  --start EVENT   Start at G4beamline EventID EVENT instead of the earliest in the file\n"
+          "  --skip-empty    Don't write entries for events with no particles\n"
+          "  -v              Verbose printout\n"
+          "  -h, --help      Show this help and exit\n";
+}
+
 int main(int argc, char ** argv) {
 // int reformat_g4bl(std::string input_file, std::string output_file, int n=-1) {
     std::string input_file{""}, output_file{""};
     int start = std::numeric_limits<int>::max();
     int max_events{std::numeric_limits<int>::max()};
     bool skip_empty = false;
+    std::string beamline{""};
+
+    auto usage_error = [&](const std::string & msg) {
+        std::cerr << argv[0] << ": " << msg << "\n\n";
+        PrintUsage(std::cerr, argv[0]);
+        std::exit(1);
+    };
+    // Value following a flag, e.g. the FILE in "-i FILE"
+    auto next_value = [&](int & iarg) -> const char * {
+        if (iarg + 1 >= argc) usage_error(std::string("missing value after ") + argv[iarg]);
+        return argv[++iarg];
+    };
+    auto set_beamline = [&](const std::string & name) {
+        if (!beamline.empty() && beamline != name) usage_error("--h4 and --h2 are mutually exclusive");
+        beamline = name;
+    };
+
     for (int iarg = 1; iarg < argc; ++iarg) {
-        if (strcmp(argv[iarg], "-i") == 0) {
-            input_file = argv[++iarg];
+        if (strcmp(argv[iarg], "-h") == 0 || strcmp(argv[iarg], "--help") == 0) {
+            PrintUsage(std::cout, argv[0]);
+            return 0;
+        }
+        else if (strcmp(argv[iarg], "-i") == 0) {
+            input_file = next_value(iarg);
             std::cout << "INPUT FILE " << input_file << std::endl;
         }
         else if (strcmp(argv[iarg], "-o") == 0) {
-            output_file = argv[++iarg];
+            output_file = next_value(iarg);
             std::cout << "OUTPUT FILE " << output_file << std::endl;
         }
         else if (strcmp(argv[iarg], "-n") == 0) {
-            int these_max_events = std::atoi(argv[++iarg]);
+            int these_max_events = std::atoi(next_value(iarg));
             if (these_max_events > 0) max_events = these_max_events;
             std::cout << "Max events: " << max_events << std::endl;
         }
@@ -200,37 +276,49 @@ int main(int argc, char ** argv) {
             verbose = true;
         }
         else if (strcmp(argv[iarg], "--start") == 0) {
-            start = std::atoi(argv[++iarg]);
+            start = std::atoi(next_value(iarg));
             std::cout << "START AT " << start << std::endl;
         }
         else if (strcmp(argv[iarg], "--skip-empty") == 0) {
             skip_empty = true;
             std::cout << "NOT WRITING EMPTY EVENTS" << std::endl;
         }
+        else if (strcmp(argv[iarg], "--h4") == 0) {
+            set_beamline("H4");
+        }
+        else if (strcmp(argv[iarg], "--h2") == 0) {
+            set_beamline("H2");
+        }
+        else {
+            usage_error(std::string("unknown argument '") + argv[iarg] + "'");
+        }
     }
+    if (input_file.empty()) usage_error("no input file (-i)");
+    if (output_file.empty()) usage_error("no output file (-o)");
+    if (beamline.empty()) beamline = "H4";
 
-    //Define the set of 'detectors' (aka devices) through which particles may travel
-    //std::string first_detector = "BeforeTarget";
-    std::vector<std::string> next_detector_list = {
-        "VirtualDetector/BeforeTarget",
-        "VirtualDetector/AfterTarget",
-        "VirtualDetector/TOF1",
-        "VirtualDetector/COLL1",
-        "VirtualDetector/BPROF1",
-        "VirtualDetector/BPROF2",
-        "VirtualDetector/BPROF3",
-        "VirtualDetector/TRIG1",
-        "VirtualDetector/BPROFEXT",
-        "VirtualDetector/BPROF4",
-        "VirtualDetector/TRIG2",
-        "Detector/NP04front"
-    };
+    const std::vector<std::string> & next_detector_list = (beamline == "H2") ? kH2Detectors : kH4Detectors;
 
-    std::cout << "Will process\n";
+    std::cout << "Beamline " << beamline << ". Will process\n";
     for (const auto & s : next_detector_list) std::cout << "\t" << s << std::endl;
 
     //Open the input file and grab the first detector
     TFile * f = TFile::Open(input_file.c_str());
+    if (!f || f->IsZombie()) {
+        std::cerr << "Could not open input file " << input_file << std::endl;
+        return 1;
+    }
+    // Every detector of the chosen beamline must be present; a missing one
+    // usually means the file is from the other beamline.
+    for (const auto & s : next_detector_list) {
+        if (!f->Get<TTree>(s.c_str())) {
+            std::cerr << "Input file has no tree " << s << " required for " << beamline << ".";
+            if (beamline == "H4" && f->Get<TTree>("Detector/NP02front")) std::cerr << " It looks like an H2 file: try --h2.";
+            if (beamline == "H2" && f->Get<TTree>("Detector/NP04front")) std::cerr << " It looks like an H4 file: try --h4.";
+            std::cerr << std::endl;
+            return 1;
+        }
+    }
     //TTree * first_tree = (TTree*)f->Get(first_detector.c_str());
 
     //Make a representation of it and set the branches
@@ -250,6 +338,12 @@ int main(int argc, char ** argv) {
         holder->SetTree(next_trees[s]);
         next_holders.insert({s, holder});
         next_holders[s]->SetTree(next_trees[s]);
+        int entries = next_trees[s]->GetEntries();
+        if (entries == 0) {
+            // Nothing to read; GetEntry(0) would leave EventID at 0
+            std::cout << "No entries in " << s << std::endl;
+            continue;
+        }
         next_trees[s]->GetEntry(0);
 
         //Get the earliest event
@@ -257,7 +351,6 @@ int main(int argc, char ** argv) {
         if (next_holders[s]->EventID < overall_event) {
             overall_event = next_holders[s]->EventID;
         }
-        int entries = next_trees[s]->GetEntries();
         max_tree_count = (max_tree_count < entries) ? entries : max_tree_count;
     }
     // std::cout << "Max count " << max_tree_count << std::endl;

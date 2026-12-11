@@ -96,17 +96,34 @@ Sourcing it more than once is harmless. It has been tested in bash.
 
 ```bash
 source build/pixi/setup.sh
-build/pixi/reformat_g4bl -i H4_v34b_0.5GeV_-27.7_10M_496.root -o out.root [-n N] [--start EVENT] [--skip-empty] [-v]
+build/pixi/reformat_g4bl -i H4_v34b_0.5GeV_-27.7_10M_496.root -o out_h4.root          # H4 (default)
+build/pixi/reformat_g4bl -i H2_v27c_1GeV_000001_..._000001.root -o out_h2.root --h2   # H2
+build/pixi/reformat_g4bl -h                                                           # usage
 ```
 
 | Option | Meaning |
 |---|---|
-| `-i FILE` | G4beamline input file (`VirtualDetector/*` and `Detector/NP04front` ntuples) |
-| `-o FILE` | Output file (recreated) |
+| `-i FILE` | G4beamline input file (required) |
+| `-o FILE` | Output file, recreated (required) |
+| `--h4` | H4 beamline to NP04 (default) |
+| `--h2` | H2 beamline to NP02 |
 | `-n N` | Stop after N non-empty events |
 | `--start EVENT` | Start at G4beamline `EventID` EVENT instead of the earliest one in the file |
 | `--skip-empty` | Don't write entries for events with no particles (about 18% of events in the H4 10M sample) |
 | `-v` | Verbose printout |
+| `-h`, `--help` | Print usage and exit |
+
+The beamline flag selects which G4beamline ntuples are read, in beamline order:
+
+| `--h4` | `--h2` |
+|---|---|
+| `VirtualDetector/` BeforeTarget, AfterTarget, TOF1, COLL1, BPROF1, BPROF2, BPROF3, TRIG1, **BPROFEXT**, BPROF4, TRIG2 | the same, without BPROFEXT |
+| `Detector/NP04front` | `Detector/NP02front` |
+
+Other trees in the file aren't read. These include `Detector/NP0xFieldCage`,
+`NTuples/GoodParticle`, and in H2 files the `NTuple/Z660000`…`Z670000` planes.
+If a required tree is missing, the program stops and names it. When the file
+looks like it's from the other beamline, it also suggests `--h2` or `--h4`.
 
 ## Output format
 
